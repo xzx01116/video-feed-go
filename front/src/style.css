@@ -1,0 +1,153 @@
+:root {
+  --bg: #ffffff;
+  --text: #6b7280;
+  --text-h: #111827;
+  --border: #e5e7eb;
+  --accent: #6366f1;
+  --error: #dc2626;
+  --success: #059669;
+
+  font: 15px/1.6 system-ui, 'Segoe UI', 'Microsoft YaHei', Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+h1 {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--text-h);
+  margin: 0 0 4px;
+}
+
+.hint {
+  font-size: 13px;
+  color: var(--text);
+  margin: 0 0 20px;
+}
+
+.card {
+  width: 100%;
+  max-width: 420px;
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  align-self: flex-start;
+}
+
+form {
+  display: grid;
+  gap: 14px;
+}
+
+label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+
+input {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  color: var(--text-h);
+  background: var(--bg);
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+input:focus {
+  border-color: var(--accent);
+}
+
+button {
+  margin-top: 4px;
+  padding: 10px;
+  border: none;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.error {
+  margin: 16px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: var(--error);
+  font-size: 13px;
+}
+
+.success {
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.success-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--success);
+  margin-bottom: 10px;
+}
+
+.success dl {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.success dl > div {
+  display: flex;
+  gap: 10px;
+}
+
+.success dt {
+  width: 56px;
+  color: var(--text);
+}
+
+.success dd {
+  margin: 0;
+  color: var(--text-h);
+}
+
+.result {
+  margin-top: 20px;
+  padding: 12px;
+  background: #f9fafb;
+  border-radius: 8px;
+  font-size: 12px;
+  overflow-x: auto;
+}
+
+textarea.result {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--border);
+  font-family: var(--mono, ui-monospace, Consolas, monospace);
+  color: var(--text-h);
+  resize: vertical;
+  word-break: break-all;
+}
