@@ -4,6 +4,8 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
+	"time"
 	"video-feed/internal/pkg/middleware"
 
 	"github.com/gin-gonic/gin"
@@ -109,5 +111,48 @@ func (h *Handler) Upload(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"code": 0,
 		"data": v,
+	})
+}
+
+func (h *Handler) ListLatest(c *gin.Context) {
+	timeText := c.Query("cursor_time")
+	idText := c.Query("cursor_id")
+
+	// 两个参数必须同时提供，或者都不提供。
+	if (timeText == "") != (idText == "") {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"code": 400,
+			"msg":  "游标参数不完整",
+		})
+		return
+	}
+	// 把文本转换成 Go 类型
+	var cursorTime *time.Time
+	var cursorID uint64
+	if timeText != "" {
+		parsedTime, timeErr := time.Parse(time.RFC3339Nano, timeText)
+		parsedID, idErr := strconv.ParseUint(idText, 10, 64)
+
+		if timeErr != nil || idErr != nil || parsedID == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"code": 400,
+				"msg":  "游标参数不合法",
+			})
+			return
+		}
+		cursorTime = &parsedTime
+		cursorID = parsedID
+	}
+	page, err := h.svc.ListLatest(cursorTime, cursorID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"code": 500,
+			"msg":  "获取视频失败",
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"code": 0,
+		"data": page,
 	})
 }

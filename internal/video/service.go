@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -175,4 +176,46 @@ func (s *Service) compensatePublishFailure(id uint64, filePath string, publishEr
 		)
 	}
 	return publishErr
+}
+
+// P3.5 Service 层。它负责决定返回多少条视频，以及是否还有下一页。
+const feedPageSize = 10
+
+type FeedCursor struct {
+	CreatedAt time.Time `json:"created_at"`
+	ID        uint64    `json:"id"`
+}
+type FeedPage struct {
+	Videos     []Video     `json:"videos"`
+	HasMore    bool        `json:"has_more"`
+	NextCursor *FeedCursor `json:"next_cursor"`
+}
+
+// 拿到一页视频，并告诉前端还能不能继续加载
+func (s *Service) ListLatest(cursorTime *time.Time, cursorID uint64) (*FeedPage, error) {
+	// 第 11 条用于判断后面还有没有视频
+	videos, err := s.repo.ListLatest(cursorTime, cursorID, feedPageSize+1)
+	if err != nil {
+		return nil, err
+	}
+	// 判断是否还有下一页，如果能查到第 11 条，代表后面还有
+	page := &FeedPage{
+		HasMore: len(videos) > feedPageSize,
+	}
+	// 只保留要展示的 10 条
+	if page.HasMore {
+		videos = videos[:feedPageSize]
+	}
+	page.Videos = videos
+
+	if page.HasMore {
+		last := videos[len(videos)-1]
+		page.NextCursor = &FeedCursor{
+			CreatedAt: last.CreatedAt,
+			ID:        last.ID,
+		}
+	}
+
+	return page, nil
+
 }

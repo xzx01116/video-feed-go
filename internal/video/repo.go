@@ -1,6 +1,10 @@
 package video
 
-import "gorm.io/gorm"
+import (
+	"time"
+
+	"gorm.io/gorm"
+)
 
 type Repo struct {
 	db *gorm.DB
@@ -51,4 +55,25 @@ func (r *Repo) DeleteProcessingByID(id uint64) (bool, error) {
 		return false, result.Error
 	}
 	return result.RowsAffected == 1, nil
+}
+
+// 实现查询最新视频
+func (r *Repo) ListLatest(cursorTime *time.Time, cursorID uint64, limit int) ([]Video, error) {
+	var videos []Video
+	// 先限定只查已发布的视频
+	query := r.db.Where("status = ?", StatusPublished)
+	// 有游标时，继续限定查询范围
+	if cursorTime != nil {
+		query = query.Where(
+			"created_at < ? OR (created_at = ? AND id < ?)",
+			*cursorTime, *cursorTime, cursorID,
+		)
+	}
+	err := query.
+		Order("created_at DESC, id DESC"). // Order 让最新的视频排在前面
+		Limit(limit).                      // Limit 限制返回条数
+		Find(&videos).Error                // 把查到的记录写入 videos
+
+	return videos, err
+
 }

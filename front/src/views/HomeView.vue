@@ -1,167 +1,138 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { getToken } from '../api/client'
-import { currentAccount } from '../session'
-import UserAvatar from '../components/UserAvatar.vue'
+import { getFeed, type FeedCursor, type FeedVideo } from '../api/video'
 
-const milestones = computed(() => [
-  { name: '账号', detail: currentAccount.value ? '已登录' : '注册 / 登录' },
-  { name: 'Feed', detail: '游标分页 + 缓存' },
-  { name: '互动', detail: '点赞 / 评论 / 关注' },
-  { name: '热榜', detail: '分钟级窗口' },
-  { name: '通知', detail: 'SSE 实时推送' },
-])
+const videos = ref<FeedVideo[]>([])
+const cursor = ref<FeedCursor | null>(null)
+const hasMore = ref(true)
+const loading = ref(false)
+const error = ref('')
+const playbackErrors = ref(new Set<number>())
+const sentinel = ref<HTMLElement | null>(null)
+let observer: IntersectionObserver | undefined
+let disposed = false
 
-const token = ref(getToken())
-const copied = ref(false)
-
-const claims = computed(() => {
-  const t = token.value
-  if (!t) return null
+async function loadMore() {
+  if (loading.value || !hasMore.value || disposed) return
+  loading.value = true
+  error.value = ''
   try {
-    const b64 = t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
-    const json = decodeURIComponent(
-      atob(b64)
-        .split('')
-        .map((c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0'))
-        .join(''),
-    )
-    return JSON.parse(json) as { aid: number; exp: number; iat: number }
-  } catch {
-    return null
+    const page = await getFeed(cursor.value)
+    if (disposed) return
+    if (page.has_more && (!page.next_cursor || (
+      page.next_cursor.id === cursor.value?.id &&
+      page.next_cursor.created_at === cursor.value?.created_at
+    ))) throw new Error('分页信息异常，请重试')
+    const existing = new Set(videos.value.map(video => video.id))
+    videos.value.push(...page.videos.filter(video => !existing.has(video.id)))
+    cursor.value = page.next_cursor
+    hasMore.value = page.has_more
+  } catch (cause) {
+    if (!disposed) error.value = cause instanceof Error ? cause.message : '获取视频失败，请重试'
+  } finally {
+    loading.value = false
   }
+  await nextTick()
+  // 内容尚未填满屏幕时，继续加载，直到出现可滚动的列表。
+  if (!disposed && !error.value && hasMore.value && sentinel.value &&
+      sentinel.value.getBoundingClientRect().top < window.innerHeight + 400) {
+    void loadMore()
+  }
+}
+
+function playVideo(event: Event) {
+  const current = event.target as HTMLVideoElement
+  document.querySelectorAll<HTMLVideoElement>('.feed video').forEach(video => {
+    if (video !== current) video.pause()
+  })
+}
+
+function pauseOffscreen() {
+  document.querySelectorAll<HTMLVideoElement>('.feed video').forEach(video => {
+    const rect = video.getBoundingClientRect()
+    if (rect.bottom < 56 || rect.top > window.innerHeight) video.pause()
+  })
+}
+
+function formatDate(value: string) {
+  return new Date(value).toLocaleString('zh-CN', { hour12: false })
+}
+
+onMounted(() => {
+  observer = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting) && !error.value) void loadMore()
+  }, { rootMargin: '400px' })
+  if (sentinel.value) observer.observe(sentinel.value)
+  window.addEventListener('scroll', pauseOffscreen, { passive: true })
+  void loadMore()
 })
 
-function fmt(ts?: number): string {
-  return ts ? new Date(ts * 1000).toLocaleString() : '-'
-}
-
-async function copyToken() {
-  await navigator.clipboard.writeText(token.value)
-  copied.value = true
-  setTimeout(() => (copied.value = false), 1500)
-}
+onBeforeUnmount(() => {
+  disposed = true
+  observer?.disconnect()
+  window.removeEventListener('scroll', pauseOffscreen)
+  document.querySelectorAll<HTMLVideoElement>('.feed video').forEach(video => video.pause())
+})
 </script>
 
 <template>
-  <div class="card">
-    <h1>video-feed</h1>
-    <p class="hint">短视频 Feed 系统 · 前端控制台</p>
+  <section class="feed" aria-label="最新视频">
+    <header class="feed-header">
+      <h1>最新视频</h1>
+      <RouterLink class="publish" to="/upload">＋ 发布视频</RouterLink>
+    </header>
 
-    <RouterLink class="cta" to="/upload">＋ 发布视频</RouterLink>
-    <ul class="milestones">
-      <li v-for="m in milestones" :key="m.name">
-        <strong>{{ m.name }}</strong>
-        <span>{{ m.detail }}</span>
-      </li>
-    </ul>
-
-    <p v-if="currentAccount" class="signed">
-      <UserAvatar :account="currentAccount" :size="32" />
-      已登录：<strong>{{ currentAccount.nickname }}</strong>
-    </p>
-    <RouterLink v-else to="/register" class="cta">去注册一个账号</RouterLink>
-
-    <div v-if="token" class="debug">
-      <div class="debug-title">调试信息（JWT）</div>
-      <dl>
-        <div><dt>token</dt><dd>{{ token.slice(0, 24) }}…</dd></div>
-        <div><dt>account id</dt><dd>{{ claims?.aid ?? '-' }}</dd></div>
-        <div><dt>签发时间</dt><dd>{{ fmt(claims?.iat) }}</dd></div>
-        <div><dt>过期时间</dt><dd>{{ fmt(claims?.exp) }}</dd></div>
-      </dl>
-      <button class="cta copy" @click="copyToken">{{ copied ? '已复制' : '复制完整 token' }}</button>
+    <div class="video-list" :aria-busy="loading">
+      <article v-for="video in videos" :key="video.id" class="video-card">
+        <video :src="video.play_url" :poster="video.cover_url || undefined"
+          :aria-label="video.title" controls playsinline preload="none"
+          @play="playVideo" @error="playbackErrors.add(video.id)"
+          @loadeddata="playbackErrors.delete(video.id)" />
+        <div class="video-info">
+          <h2>{{ video.title }}</h2>
+          <time :datetime="video.created_at">{{ formatDate(video.created_at) }}</time>
+          <p v-if="playbackErrors.has(video.id)" class="error" role="alert">
+            视频无法播放，请检查文件或浏览器支持的编码。
+            <a :href="video.play_url" target="_blank" rel="noopener">打开视频文件</a>
+          </p>
+        </div>
+      </article>
     </div>
-  </div>
+
+    <footer ref="sentinel" class="feed-status" aria-live="polite">
+      <p v-if="loading" role="status">正在加载视频…</p>
+      <template v-else-if="error">
+        <p class="error" role="alert">{{ error }}</p>
+        <button @click="loadMore">重试加载</button>
+      </template>
+      <template v-else-if="!videos.length">
+        <p>还没有视频，发布第一个作品吧。</p>
+        <RouterLink to="/upload">去发布视频</RouterLink>
+      </template>
+      <button v-else-if="hasMore" @click="loadMore">加载更多</button>
+      <p v-else>已经看完全部视频了</p>
+    </footer>
+  </section>
 </template>
 
 <style scoped>
-.milestones {
-  list-style: none;
-  padding: 0;
-  margin: 24px 0;
-  display: grid;
-  gap: 8px;
-}
-
-.milestones li {
-  display: flex;
-  justify-content: space-between;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 14px;
-}
-
-.milestones strong {
-  color: var(--text-h);
-  font-weight: 500;
-}
-
-.milestones span {
-  color: var(--text);
-}
-
-.cta {
-  display: inline-block;
-  padding: 10px 18px;
-  border-radius: 8px;
-  background: var(--accent);
-  color: #fff;
-  text-decoration: none;
-  font-size: 14px;
-}
-
-.signed {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 14px;
-  color: var(--text);
-}
-
-.signed strong {
-  color: var(--text-h);
-}
-
-.debug {
-  margin-top: 24px;
-  padding-top: 16px;
-  border-top: 1px dashed var(--border);
-}
-
-.debug-title {
-  font-size: 13px;
-  color: var(--text);
-  margin-bottom: 8px;
-}
-
-.debug dl {
-  margin: 0 0 12px;
-  display: grid;
-  gap: 6px;
-}
-
-.debug dl > div {
-  display: flex;
-  justify-content: space-between;
-  font-size: 13px;
-}
-
-.debug dt {
-  color: var(--text);
-}
-
-.debug dd {
-  margin: 0;
-  color: var(--text-h);
-  font-family: ui-monospace, Consolas, monospace;
-}
-
-.copy {
-  border: none;
-  cursor: pointer;
-  font-family: inherit;
+.feed { width: 100%; max-width: 720px; align-self: flex-start; }
+.feed-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+.feed-header h1 { margin: 0; }
+.publish { padding: 9px 16px; border-radius: 8px; background: var(--accent); color: white; text-decoration: none; white-space: nowrap; }
+.video-list { display: grid; gap: 28px; }
+.video-card { overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: white; }
+video { display: block; width: 100%; height: min(65vh, 520px); min-height: 220px; background: #111827; object-fit: contain; }
+.video-info { padding: 18px 20px; }
+h2 { margin: 0 0 6px; font-size: 16px; font-weight: 600; color: var(--text-h); overflow-wrap: anywhere; }
+time { font-size: 12px; }
+.feed-status { min-height: 100px; padding: 24px 0; text-align: center; }
+.feed-status p { margin: 0 0 12px; }
+a { color: var(--accent); }
+button { padding: 10px 24px; }
+@media (max-width: 600px) {
+  .video-info { padding: 14px; }
+  .video-list { gap: 20px; }
 }
 </style>

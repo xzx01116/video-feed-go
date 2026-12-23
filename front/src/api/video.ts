@@ -1,9 +1,34 @@
-import { ApiError, getToken, type ApiResp } from './client'
+import { ApiError, getToken, http, type ApiResp } from './client'
 
 export interface Video {
   id: number
   title: string
   play_url: string
+}
+
+export interface FeedVideo extends Video {
+  created_at: string
+  cover_url: string
+}
+
+export interface FeedCursor {
+  created_at: string
+  id: number
+}
+
+export interface FeedPage {
+  videos: FeedVideo[]
+  has_more: boolean
+  next_cursor: FeedCursor | null
+}
+
+export function getFeed(cursor: FeedCursor | null) {
+  const params = new URLSearchParams()
+  if (cursor) {
+    params.set('cursor_time', cursor.created_at)
+    params.set('cursor_id', String(cursor.id))
+  }
+  return http.get<FeedPage>('/api/v1/feed?' + params.toString())
 }
 
 export function uploadVideo(title: string, file: File, progress: (n: number) => void) {

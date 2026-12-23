@@ -78,6 +78,7 @@ func main() {
 	videoHandler := video.NewHandler(videoSvc)
 
 	v1 := r.Group("/api/v1")
+	v1.GET("/feed", videoHandler.ListLatest)
 	v1.POST("/register", accountHandler.Register)
 	v1.POST("/login", accountHandler.Login)
 	authGroup := v1.Group("", middleware.Auth(secret))
